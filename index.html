@@ -169,6 +169,11 @@
     const formatSummary = document.getElementById('formatSummary');
     const tbody = document.querySelector('#musicTable tbody');
 
+    function setTableMessage(message, isError = false) {
+        const cls = isError ? 'text-danger' : 'text-muted';
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center ${cls} py-4">${message}</td></tr>`;
+    }
+
     function applySearch() {
         appliedSearchTerm = searchInput.value.toLowerCase().trim();
         filterAndRender();
@@ -236,7 +241,7 @@
     function populateTypeDropdown(data) {
         const types = new Set();
         data.forEach(row => {
-            const fmt = row.Format ? row.Format.trim() : '';
+            const fmt = row && row.Format ? row.Format.toString().trim() : '';
             if (fmt) {
                 types.add(fmt);
             }
@@ -260,24 +265,35 @@
     document.addEventListener("DOMContentLoaded", function() {
         initControls();
 
+        if (typeof Papa === "undefined") {
+            setTableMessage("CSV parser library failed to load.", true);
+            return;
+        }
+
         Papa.parse(csvUrl, {
             download: true,
             header: true,
             skipEmptyLines: true,
             complete: function(results) {
-                musicData = results.data;
-                populateTypeDropdown(musicData);
-                renderFormatCounters(musicData);
-                searchInput.disabled = false;
-                searchBtn.disabled = false;
-                clearBtn.disabled = false;
-                typeSelect.disabled = false;
-                sortSelect.disabled = false;
-                sortOrderBtn.disabled = false;
-                syncAndSort();
+                try {
+                    musicData = Array.isArray(results.data) ? results.data : [];
+                    populateTypeDropdown(musicData);
+                    renderFormatCounters(musicData);
+                    searchInput.disabled = false;
+                    searchBtn.disabled = false;
+                    clearBtn.disabled = false;
+                    typeSelect.disabled = false;
+                    sortSelect.disabled = false;
+                    sortOrderBtn.disabled = false;
+                    syncAndSort();
+                } catch (err) {
+                    console.error("Error rendering music collection:", err);
+                    setTableMessage(`Error displaying records: ${err.message}`, true);
+                }
             },
             error: function(err) {
-                tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger py-4">Error loading CSV file. Details: ${err.message}</td></tr>`;
+                console.error("PapaParse error:", err);
+                setTableMessage(`Error loading CSV file. Details: ${err && err.message ? err.message : 'Network or fetch error'}`, true);
             }
         });
     });
@@ -286,7 +302,7 @@
         let totalQty = 0;
 
         data.forEach(row => {
-            const fmt = row.Format ? row.Format.trim() : 'Unspecified';
+            const fmt = row && row.Format ? row.Format.toString().trim() : 'Unspecified';
             if (!fmt) return;
 
             const qty = parseInt(row.Qty, 10) || 1;
@@ -318,8 +334,8 @@
         });
 
         musicData.sort((a, b) => {
-            let valA = a[currentSortColumn] ? a[currentSortColumn].toString().trim() : '';
-            let valB = b[currentSortColumn] ? b[currentSortColumn].toString().trim() : '';
+            let valA = a && a[currentSortColumn] ? a[currentSortColumn].toString().trim() : '';
+            let valB = b && b[currentSortColumn] ? b[currentSortColumn].toString().trim() : '';
 
             let numA = parseFloat(valA);
             let numB = parseFloat(valB);
@@ -339,16 +355,16 @@
 
         const filtered = musicData.filter(row => {
             if (selectedFormatFilter) {
-                const rowFmt = row.Format ? row.Format.trim() : 'Unspecified';
+                const rowFmt = row && row.Format ? row.Format.toString().trim() : 'Unspecified';
                 if (rowFmt !== selectedFormatFilter) return false;
             }
 
             if (!searchTerm) return true;
-            return expectedHeaders.some(h => (row[h] || '').toLowerCase().includes(searchTerm));
+            return expectedHeaders.some(h => (row && row[h] ? row[h].toString() : '').toLowerCase().includes(searchTerm));
         });
 
         if (filtered.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">No matching records found.</td></tr>';
+            setTableMessage(musicData.length === 0 ? 'No records found in CSV.' : 'No matching records found.');
             return;
         }
 
@@ -357,7 +373,7 @@
             
             expectedHeaders.forEach(header => {
                 const td = document.createElement('td');
-                const val = row[header] ? row[header].trim() : '';
+                const val = row && row[header] ? row[header].toString().trim() : '';
 
                 td.setAttribute('data-label', header);
 
@@ -369,4 +385,25 @@
                         let label = "Link";
 
                         if (val.includes("|")) {
-                            label = val.split
+                            label = val.split("|")[0].trim();
+                        } else if (url.includes("discogs.com")) label = "Discogs";
+                        else if (url.includes("spotify.com")) label = "Spotify";
+                        else if (url.includes("bandcamp.com")) label = "Bandcamp";
+                        else if (url.includes("youtube.com") || url.includes("youtu.be")) label = "YouTube";
+
+                        td.innerHTML = `<a href="${url}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">${label}</a>`;
+                    } else {
+                        td.textContent = val;
+                    }
+                } else {
+                    td.textContent = val || '-';
+                }
+                
+                tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+        });
+    }
+</script>
+</body>
+</html>
