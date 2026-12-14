@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Music Collection</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
     <style>
         body { 
             background-color: #f8f9fa; 
@@ -138,7 +138,7 @@
                 <thead class="table-dark">
                     <tr id="tableHeaders"></tr>
                 </thead>
-                <tbody>
+                <tbody id="musicTableBody">
                     <tr>
                         <td colspan="9" class="text-center text-muted py-4" id="statusMessage">Loading music collection...</td>
                     </tr>
@@ -167,11 +167,19 @@
     const sortOrderIcon = document.getElementById('sortOrderIcon');
     const tableHeaders = document.getElementById('tableHeaders');
     const formatSummary = document.getElementById('formatSummary');
-    const tbody = document.querySelector('#musicTable tbody');
+    const tbody = document.getElementById('musicTableBody');
+
+    function escapeHtml(str) {
+        return str
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
 
     function setTableMessage(message, isError = false) {
         const cls = isError ? 'text-danger' : 'text-muted';
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center ${cls} py-4">${message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center ${cls} py-4">${escapeHtml(message)}</td></tr>`;
     }
 
     function applySearch() {
@@ -238,12 +246,70 @@
         clearBtn.addEventListener('click', clearAllFilters);
     }
 
-    function populateTypeDropdown(data) {
+    function prepareRecords(rawRows) {
+        return rawRows.map(row => {
+            const trimmed = {};
+            const lower = {};
+            const nums = {};
+            const isNums = {};
+            let searchableParts = [];
+
+            expectedHeaders.forEach(h => {
+                const rawVal = row && row[h] != null ? row[h].toString().trim() : '';
+                trimmed[h] = rawVal;
+                const lowerVal = rawVal.toLowerCase();
+                lower[h] = lowerVal;
+                if (rawVal) searchableParts.push(lowerVal);
+
+                const parsedNum = parseFloat(rawVal);
+                const validNum = !Number.isNaN(parsedNum) && Number.isFinite(Number(rawVal));
+                nums[h] = parsedNum;
+                isNums[h] = validNum;
+            });
+
+            const formatVal = trimmed.Format || 'Unspecified';
+            let linkHtml = escapeHtml(trimmed.Link || '-');
+
+            if (trimmed.Link) {
+                const urlMatch = trimmed.Link.match(/https?:\/\/[^\s>"'\]\)]+/);
+                if (urlMatch) {
+                    const url = urlMatch[0];
+                    let label = "Link";
+                    if (trimmed.Link.includes("|")) {
+                        label = trimmed.Link.split("|")[0].trim();
+                    } else if (url.includes("discogs.com")) label = "Discogs";
+                    else if (url.includes("spotify.com")) label = "Spotify";
+                    else if (url.includes("bandcamp.com")) label = "Bandcamp";
+                    else if (url.includes("youtube.com") || url.includes("youtu.be")) label = "YouTube";
+
+                    linkHtml = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">${escapeHtml(label)}</a>`;
+                }
+            }
+
+            const rowHtmlParts = expectedHeaders.map(header => {
+                const cellContent = header === "Link"
+                    ? linkHtml
+                    : escapeHtml(trimmed[header] || '-');
+                return `<td data-label="${header}">${cellContent}</td>`;
+            });
+
+            return {
+                trimmed,
+                lower,
+                nums,
+                isNums,
+                formatVal,
+                searchableText: searchableParts.join(' '),
+                rowHtml: `<tr>${rowHtmlParts.join('')}</tr>`
+            };
+        });
+    }
+
+    function populateTypeDropdown(records) {
         const types = new Set();
-        data.forEach(row => {
-            const fmt = row && row.Format ? row.Format.toString().trim() : '';
-            if (fmt) {
-                types.add(fmt);
+        records.forEach(rec => {
+            if (rec.trimmed.Format) {
+                types.add(rec.trimmed.Format);
             }
         });
 
@@ -253,13 +319,29 @@
 
         let optionsHtml = `<option value="ALL">All</option>`;
         sortedTypes.forEach(fmt => {
-            const safeAttrFmt = fmt.replace(/"/g, '&quot;');
-            const safeTextFmt = fmt.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            optionsHtml += `<option value="${safeAttrFmt}">${safeTextFmt}</option>`;
+            const safeFmt = escapeHtml(fmt);
+            optionsHtml += `<option value="${safeFmt}">${safeFmt}</option>`;
         });
 
         typeSelect.innerHTML = optionsHtml;
         typeSelect.value = selectedFormatFilter || 'ALL';
+    }
+
+    function renderFormatCounters(records) {
+        let totalQty = 0;
+
+        records.forEach(rec => {
+            if (!rec.trimmed.Format) return;
+            const qty = parseInt(rec.trimmed.Qty, 10) || 1;
+            totalQty += qty;
+        });
+
+        if (totalQty === 0) {
+            formatSummary.innerHTML = '';
+            return;
+        }
+
+        formatSummary.innerHTML = `<span class="badge bg-primary fs-6 py-2 px-3">Total: ${totalQty}</span>`;
     }
 
     async function loadCollection() {
@@ -269,7 +351,7 @@
         }
 
         try {
-            const response = await fetch(csvUrl, { cache: "no-store" });
+            const response = await fetch(csvUrl);
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status} ${response.statusText}`);
             }
@@ -285,7 +367,9 @@
                 throw new Error(parsed.errors[0].message || "Failed to parse CSV");
             }
 
-            musicData = Array.isArray(parsed.data) ? parsed.data : [];
+            const rawRows = Array.isArray(parsed.data) ? parsed.data : [];
+            musicData = prepareRecords(rawRows);
+
             populateTypeDropdown(musicData);
             renderFormatCounters(musicData);
 
@@ -308,25 +392,6 @@
         loadCollection();
     });
 
-    function renderFormatCounters(data) {
-        let totalQty = 0;
-
-        data.forEach(row => {
-            const fmt = row && row.Format ? row.Format.toString().trim() : 'Unspecified';
-            if (!fmt) return;
-
-            const qty = parseInt(row.Qty, 10) || 1;
-            totalQty += qty;
-        });
-
-        if (totalQty === 0) {
-            formatSummary.innerHTML = '';
-            return;
-        }
-
-        formatSummary.innerHTML = `<span class="badge bg-primary fs-6 py-2 px-3">Total: ${totalQty}</span>`;
-    }
-
     function syncAndSort() {
         sortSelect.value = currentSortColumn;
         sortOrderIcon.textContent = currentSortDirection === 'asc' ? '▲ Asc' : '▼ Desc';
@@ -343,17 +408,14 @@
             }
         });
 
+        const col = currentSortColumn;
+        const dirMultiplier = currentSortDirection === 'asc' ? 1 : -1;
+
         musicData.sort((a, b) => {
-            let valA = a && a[currentSortColumn] ? a[currentSortColumn].toString().trim() : '';
-            let valB = b && b[currentSortColumn] ? b[currentSortColumn].toString().trim() : '';
-
-            let numA = parseFloat(valA);
-            let numB = parseFloat(valB);
-            let isNumA = !isNaN(numA) && isFinite(valA);
-            let isNumB = !isNaN(numB) && isFinite(valB);
-
-            let res = (isNumA && isNumB) ? numA - numB : valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' });
-            return currentSortDirection === 'asc' ? res : -res;
+            if (a.isNums[col] && b.isNums[col]) {
+                return (a.nums[col] - b.nums[col]) * dirMultiplier;
+            }
+            return a.trimmed[col].localeCompare(b.trimmed[col], undefined, { numeric: true, sensitivity: 'base' }) * dirMultiplier;
         });
 
         filterAndRender();
@@ -361,58 +423,25 @@
 
     function filterAndRender() {
         const searchTerm = appliedSearchTerm;
-        tbody.innerHTML = '';
 
-        const filtered = musicData.filter(row => {
-            if (selectedFormatFilter) {
-                const rowFmt = row && row.Format ? row.Format.toString().trim() : 'Unspecified';
-                if (rowFmt !== selectedFormatFilter) return false;
+        const filteredHtml = [];
+        for (let i = 0; i < musicData.length; i++) {
+            const rec = musicData[i];
+            if (selectedFormatFilter && rec.formatVal !== selectedFormatFilter) {
+                continue;
             }
+            if (searchTerm && !rec.searchableText.includes(searchTerm)) {
+                continue;
+            }
+            filteredHtml.push(rec.rowHtml);
+        }
 
-            if (!searchTerm) return true;
-            return expectedHeaders.some(h => (row && row[h] ? row[h].toString() : '').toLowerCase().includes(searchTerm));
-        });
-
-        if (filtered.length === 0) {
+        if (filteredHtml.length === 0) {
             setTableMessage(musicData.length === 0 ? 'No records found in CSV.' : 'No matching records found.');
             return;
         }
 
-        filtered.forEach(row => {
-            const tr = document.createElement('tr');
-            
-            expectedHeaders.forEach(header => {
-                const td = document.createElement('td');
-                const val = row && row[header] ? row[header].toString().trim() : '';
-
-                td.setAttribute('data-label', header);
-
-                if (header === "Link" && val !== '') {
-                    const urlMatch = val.match(/https?:\/\/[^\s>"'\]\)]+/);
-
-                    if (urlMatch) {
-                        const url = urlMatch[0];
-                        let label = "Link";
-
-                        if (val.includes("|")) {
-                            label = val.split("|")[0].trim();
-                        } else if (url.includes("discogs.com")) label = "Discogs";
-                        else if (url.includes("spotify.com")) label = "Spotify";
-                        else if (url.includes("bandcamp.com")) label = "Bandcamp";
-                        else if (url.includes("youtube.com") || url.includes("youtu.be")) label = "YouTube";
-
-                        td.innerHTML = `<a href="${url}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">${label}</a>`;
-                    } else {
-                        td.textContent = val;
-                    }
-                } else {
-                    td.textContent = val || '-';
-                }
-                
-                tr.appendChild(td);
-            });
-            tbody.appendChild(tr);
-        });
+        tbody.innerHTML = filteredHtml.join('');
     }
 </script>
 </body>
