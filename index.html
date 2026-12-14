@@ -118,10 +118,22 @@
         <div id="formatSummary" class="d-flex flex-wrap gap-2 mb-3"></div>
 
         <div class="row g-2 mb-3 align-items-center">
-            <div class="col-12 col-md-6">
-                <input type="text" class="form-control form-control-lg" id="searchInput" placeholder="Search by artist, album, label..." disabled>
+            <div class="col-12 col-lg-7">
+                <div class="input-group input-group-lg">
+                    <input type="text" class="form-control" id="searchInput" placeholder="Search by artist, album, label..." disabled>
+                    <button class="btn btn-primary" type="button" id="searchBtn" disabled>Search</button>
+                    <button class="btn btn-outline-secondary" type="button" id="clearBtn" disabled>Clear</button>
+                </div>
             </div>
-            <div class="col-12 col-md-6">
+            <div class="col-12 col-sm-6 col-lg-2">
+                <div class="input-group input-group-lg">
+                    <span class="input-group-text bg-light text-muted fs-6">Type</span>
+                    <select class="form-select" id="typeSelect" disabled>
+                        <option value="ALL" selected>All</option>
+                    </select>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
                 <div class="input-group input-group-lg">
                     <span class="input-group-text bg-light text-muted fs-6">Sort by</span>
                     <select class="form-select" id="sortSelect" disabled></select>
@@ -155,14 +167,32 @@
     let currentSortColumn = "Artist";
     let currentSortDirection = "asc";
     let selectedFormatFilter = null;
+    let appliedSearchTerm = "";
 
     const searchInput = document.getElementById('searchInput');
+    const searchBtn = document.getElementById('searchBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const typeSelect = document.getElementById('typeSelect');
     const sortSelect = document.getElementById('sortSelect');
     const sortOrderBtn = document.getElementById('sortOrderBtn');
     const sortOrderIcon = document.getElementById('sortOrderIcon');
     const tableHeaders = document.getElementById('tableHeaders');
     const formatSummary = document.getElementById('formatSummary');
     const tbody = document.querySelector('#musicTable tbody');
+
+    function applySearch() {
+        appliedSearchTerm = searchInput.value.toLowerCase().trim();
+        filterAndRender();
+    }
+
+    function clearAllFilters() {
+        searchInput.value = "";
+        appliedSearchTerm = "";
+        selectedFormatFilter = null;
+        typeSelect.value = "ALL";
+        renderFormatCounters(musicData);
+        filterAndRender();
+    }
 
     function initControls() {
         sortSelect.innerHTML = expectedHeaders.map(h => `<option value="${h}">${h}</option>`).join('');
@@ -197,7 +227,47 @@
             syncAndSort();
         });
 
-        searchInput.addEventListener('keyup', filterAndRender);
+        typeSelect.addEventListener('change', (e) => {
+            const val = e.target.value;
+            selectedFormatFilter = val === 'ALL' ? null : val;
+            renderFormatCounters(musicData);
+            filterAndRender();
+        });
+
+        searchBtn.addEventListener('click', applySearch);
+
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                applySearch();
+            }
+        });
+
+        clearBtn.addEventListener('click', clearAllFilters);
+    }
+
+    function populateTypeDropdown(data) {
+        const types = new Set();
+        data.forEach(row => {
+            const fmt = row.Format ? row.Format.trim() : '';
+            if (fmt) {
+                types.add(fmt);
+            }
+        });
+
+        const sortedTypes = Array.from(types).sort((a, b) =>
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+        );
+
+        let optionsHtml = `<option value="ALL">All</option>`;
+        sortedTypes.forEach(fmt => {
+            const safeAttrFmt = fmt.replace(/"/g, '&quot;');
+            const safeTextFmt = fmt.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            optionsHtml += `<option value="${safeAttrFmt}">${safeTextFmt}</option>`;
+        });
+
+        typeSelect.innerHTML = optionsHtml;
+        typeSelect.value = selectedFormatFilter || 'ALL';
     }
 
     document.addEventListener("DOMContentLoaded", function() {
@@ -209,8 +279,12 @@
             skipEmptyLines: true,
             complete: function(results) {
                 musicData = results.data;
+                populateTypeDropdown(musicData);
                 renderFormatCounters(musicData);
                 searchInput.disabled = false;
+                searchBtn.disabled = false;
+                clearBtn.disabled = false;
+                typeSelect.disabled = false;
                 sortSelect.disabled = false;
                 sortOrderBtn.disabled = false;
                 syncAndSort();
@@ -245,7 +319,6 @@
         for (const [fmt, count] of Object.entries(counts)) {
             const isActive = selectedFormatFilter === fmt;
             const badgeClass = isActive ? 'bg-primary' : 'bg-secondary';
-            // Safe attribute string for formats with quotes like 12", 7", etc.
             const safeAttrFmt = fmt.replace(/"/g, '&quot;');
             html += `<span class="badge ${badgeClass} fs-6 py-2 px-3 format-badge" data-format="${safeAttrFmt}">${fmt}: ${count}</span>`;
         }
@@ -262,6 +335,7 @@
                     selectedFormatFilter = fmt;
                 }
 
+                typeSelect.value = selectedFormatFilter || 'ALL';
                 renderFormatCounters(data);
                 filterAndRender();
             });
@@ -301,7 +375,7 @@
     }
 
     function filterAndRender() {
-        const searchTerm = searchInput.value.toLowerCase().trim();
+        const searchTerm = appliedSearchTerm;
         tbody.innerHTML = '';
 
         const filtered = musicData.filter(row => {
