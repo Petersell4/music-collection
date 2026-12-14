@@ -37,17 +37,6 @@
             color: #0d6efd;
         }
 
-        /* Interactive Format Badges */
-        .format-badge {
-            cursor: pointer;
-            transition: transform 0.15s ease, filter 0.15s ease;
-            user-select: none;
-        }
-        .format-badge:hover {
-            transform: translateY(-1px);
-            filter: brightness(1.1);
-        }
-
         /* --- Mobile Card View Transformation --- */
         @media (max-width: 768px) {
             .responsive-table table, 
@@ -190,7 +179,6 @@
         appliedSearchTerm = "";
         selectedFormatFilter = null;
         typeSelect.value = "ALL";
-        renderFormatCounters(musicData);
         filterAndRender();
     }
 
@@ -230,7 +218,6 @@
         typeSelect.addEventListener('change', (e) => {
             const val = e.target.value;
             selectedFormatFilter = val === 'ALL' ? null : val;
-            renderFormatCounters(musicData);
             filterAndRender();
         });
 
@@ -296,7 +283,6 @@
     });
 
     function renderFormatCounters(data) {
-        const counts = {};
         let totalQty = 0;
 
         data.forEach(row => {
@@ -304,7 +290,6 @@
             if (!fmt) return;
 
             const qty = parseInt(row.Qty, 10) || 1;
-            counts[fmt] = (counts[fmt] || 0) + qty;
             totalQty += qty;
         });
 
@@ -313,33 +298,7 @@
             return;
         }
 
-        const isTotalActive = !selectedFormatFilter;
-        let html = `<span class="badge ${isTotalActive ? 'bg-primary' : 'bg-dark'} fs-6 py-2 px-3 format-badge" data-format="ALL">Total: ${totalQty}</span>`;
-
-        for (const [fmt, count] of Object.entries(counts)) {
-            const isActive = selectedFormatFilter === fmt;
-            const badgeClass = isActive ? 'bg-primary' : 'bg-secondary';
-            const safeAttrFmt = fmt.replace(/"/g, '&quot;');
-            html += `<span class="badge ${badgeClass} fs-6 py-2 px-3 format-badge" data-format="${safeAttrFmt}">${fmt}: ${count}</span>`;
-        }
-
-        formatSummary.innerHTML = html;
-
-        formatSummary.querySelectorAll('.format-badge').forEach(badge => {
-            badge.addEventListener('click', () => {
-                const fmt = badge.getAttribute('data-format');
-                
-                if (fmt === 'ALL' || selectedFormatFilter === fmt) {
-                    selectedFormatFilter = null;
-                } else {
-                    selectedFormatFilter = fmt;
-                }
-
-                typeSelect.value = selectedFormatFilter || 'ALL';
-                renderFormatCounters(data);
-                filterAndRender();
-            });
-        });
+        formatSummary.innerHTML = `<span class="badge bg-primary fs-6 py-2 px-3">Total: ${totalQty}</span>`;
     }
 
     function syncAndSort() {
@@ -410,25 +369,4 @@
                         let label = "Link";
 
                         if (val.includes("|")) {
-                            label = val.split("|")[0].trim();
-                        } else if (url.includes("discogs.com")) label = "Discogs";
-                        else if (url.includes("spotify.com")) label = "Spotify";
-                        else if (url.includes("bandcamp.com")) label = "Bandcamp";
-                        else if (url.includes("youtube.com") || url.includes("youtu.be")) label = "YouTube";
-
-                        td.innerHTML = `<a href="${url}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">${label}</a>`;
-                    } else {
-                        td.textContent = val;
-                    }
-                } else {
-                    td.textContent = val || '-';
-                }
-                
-                tr.appendChild(td);
-            });
-            tbody.appendChild(tr);
-        });
-    }
-</script>
-</body>
-</html>
+                            label = val.split
