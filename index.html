@@ -262,40 +262,50 @@
         typeSelect.value = selectedFormatFilter || 'ALL';
     }
 
-    document.addEventListener("DOMContentLoaded", function() {
-        initControls();
-
+    async function loadCollection() {
         if (typeof Papa === "undefined") {
             setTableMessage("CSV parser library failed to load.", true);
             return;
         }
 
-        Papa.parse(csvUrl, {
-            download: true,
-            header: true,
-            skipEmptyLines: true,
-            complete: function(results) {
-                try {
-                    musicData = Array.isArray(results.data) ? results.data : [];
-                    populateTypeDropdown(musicData);
-                    renderFormatCounters(musicData);
-                    searchInput.disabled = false;
-                    searchBtn.disabled = false;
-                    clearBtn.disabled = false;
-                    typeSelect.disabled = false;
-                    sortSelect.disabled = false;
-                    sortOrderBtn.disabled = false;
-                    syncAndSort();
-                } catch (err) {
-                    console.error("Error rendering music collection:", err);
-                    setTableMessage(`Error displaying records: ${err.message}`, true);
-                }
-            },
-            error: function(err) {
-                console.error("PapaParse error:", err);
-                setTableMessage(`Error loading CSV file. Details: ${err && err.message ? err.message : 'Network or fetch error'}`, true);
+        try {
+            const response = await fetch(csvUrl, { cache: "no-store" });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status} ${response.statusText}`);
             }
-        });
+
+            const csvText = await response.text();
+            const parsed = Papa.parse(csvText, {
+                header: true,
+                skipEmptyLines: true,
+                transformHeader: h => h.trim()
+            });
+
+            if (parsed.errors && parsed.errors.length > 0 && (!parsed.data || parsed.data.length === 0)) {
+                throw new Error(parsed.errors[0].message || "Failed to parse CSV");
+            }
+
+            musicData = Array.isArray(parsed.data) ? parsed.data : [];
+            populateTypeDropdown(musicData);
+            renderFormatCounters(musicData);
+
+            searchInput.disabled = false;
+            searchBtn.disabled = false;
+            clearBtn.disabled = false;
+            typeSelect.disabled = false;
+            sortSelect.disabled = false;
+            sortOrderBtn.disabled = false;
+
+            syncAndSort();
+        } catch (err) {
+            console.error("Error loading music collection:", err);
+            setTableMessage(`Error loading CSV file. Details: ${err && err.message ? err.message : 'Unable to fetch CSV'}`, true);
+        }
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        initControls();
+        loadCollection();
     });
 
     function renderFormatCounters(data) {
